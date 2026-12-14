@@ -1,6 +1,6 @@
-const express = require('express');
-const app = express();
-app.use(express.json());
+const 【entity-express¦canonical_name=express】 = require('【entity-express¦canonical_name=express】');
+const app = 【entity-express¦canonical_name=express】();
+app.use(【entity-express¦canonical_name=express】.json());
 
 const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN;
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN || 'MyBotToken2024';
@@ -8,7 +8,7 @@ const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 const PORT = process.env.PORT || 10000;
 const MEMORY_SECONDS = 259200; // 72 ชม. นับจากข้อความล่าสุดของลูกค้า
-const BOT_KEY = process.env.BOT_KEY || ''; // เพจผ้าถุงไม่ต้องใส่ เพจที่ 2 ใส่ชื่อเพจ เช่น pajama
+const BOT_KEY = process.env.BOT_KEY || '';
 
 const processedMids = new Set();
 
@@ -47,7 +47,6 @@ const MSG_PANT3 = `ลูกค้ารับกางเกงกี่ตั�
 
 หรือ ลูกค้าสนใจผ้าถุงนะจ้ะ🥰`;
 
-// รูปผ้าถุง 10 รูป - ใช้ชื่อไฟล์เดิมทั้งหมด ไม่เปลี่ยนชื่อ
 const IMAGE_FILES = [
   'thaistyle.jpg',
   'thaipattern.jpg',
@@ -62,53 +61,44 @@ const IMAGE_FILES = [
 ];
 const IMAGES = IMAGE_FILES.map(f => `https://raw.githubusercontent.com/TonyEthan/facebook-bot-phathung/main/${f}`);
 
-// รูป กางเกง 5 รูป
-const PANT_FILES = [
-  'pant1.jpg',
-  'pant2.jpg',
-  'pant3.jpg',
-  'pant4.jpg',
-  'pant5.jpg'
-];
+const PANT_FILES = ['pant1.jpg','pant2.jpg','pant3.jpg','pant4.jpg','pant5.jpg'];
 const PANT_IMAGES = PANT_FILES.map(f => `https://raw.githubusercontent.com/TonyEthan/facebook-bot-phathung/main/${f}`);
 
 function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 async function upstashGet(key) {
   try {
-    const res = await fetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
-    });
+    const res = await fetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
     const data = await res.json();
     return data.result;
   } catch (e) { console.log('Upstash get error:', e.message); return null; }
 }
-
 async function upstashSet(key, value) {
   try {
-    await fetch(`${UPSTASH_URL}/set/${encodeURIComponent(key)}/${value}?EX=${MEMORY_SECONDS}`, {
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
-    });
+    await fetch(`${UPSTASH_URL}/set/${encodeURIComponent(key)}/${value}?EX=${MEMORY_SECONDS}`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
   } catch (e) { console.log('Upstash set error:', e.message); }
 }
+async function upstashTtl(key) {
+  try {
+    const res = await fetch(`${UPSTASH_URL}/ttl/${encodeURIComponent(key)}`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
+    const data = await res.json();
+    return data.result;
+  } catch (e) { return null; }
+}
 
-// เช็คทั้ง key เก่าและ key ใหม่ กันลูกค้าเก่าหลุดตอนเปลี่ยนรูปแบบ key
 async function findWelcomedKey(pageId, senderId) {
   const keys = [
-    `welcomed:${pageId}:${BOT_KEY}:${senderId}`, // แบบใหม่
-    `welcomed:${BOT_KEY}:${senderId}`, // แบบเก่า มี BOT_KEY ไม่มี pageId
-    `welcomed:${senderId}`, // แบบเก่าสุด
-    `welcomed:${pageId}:${senderId}` // กันกรณี BOT_KEY ว่างแล้วมี : เกิน
+    `welcomed:${pageId}:${BOT_KEY}:${senderId}`,
+    `welcomed:${BOT_KEY}:${senderId}`,
+    `welcomed:${senderId}`,
+    `welcomed:${pageId}:${senderId}`
   ];
   const seen = new Set();
   for (const k of keys) {
     if (seen.has(k)) continue;
     seen.add(k);
     const v = await upstashGet(k);
-    if (v) {
-      console.log(`Found welcomed in old/new key: ${k}`);
-      return k;
-    }
+    if (v) return k;
   }
   return null;
 }
@@ -116,9 +106,8 @@ async function findWelcomedKey(pageId, senderId) {
 async function sendMessage(senderId, text) {
   try {
     const res = await fetch(`https://graph.facebook.com/v18.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: senderId }, message: { text: text } })
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: senderId }, message: { text } })
     });
     const data = await res.json();
     console.log('SendMessage result:', JSON.stringify(data));
@@ -126,40 +115,29 @@ async function sendMessage(senderId, text) {
   } catch (e) { console.log('SendMessage error:', e.message); }
 }
 
-// บอทโหลดรูปเอง แล้วอัพโหลดตรงให้ 【entity-Facebook¦canonical_name=Facebook】 ไม่ให้ 【entity-Facebook¦canonical_name=Facebook】 ไปโหลดจาก 【entity-GitHub¦canonical_name=GitHub】 เอง - ใช้ชื่อไฟล์เดิมได้เลย
 async function uploadImageAttachment(imageUrl, filename) {
-  console.log(`Downloading: ${filename}`);
   const imgRes = await fetch(imageUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
   if (!imgRes.ok) throw new Error(`download failed ${imgRes.status} for ${filename}`);
   const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
   const arrayBuf = await imgRes.arrayBuffer();
-  console.log(`Downloaded: ${filename} type=${contentType} size=${arrayBuf.byteLength} bytes`);
-
   const form = new FormData();
   form.append('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }));
   form.append('filedata', new Blob([arrayBuf], { type: contentType }), filename);
-
-  const upRes = await fetch(`https://graph.facebook.com/v18.0/me/message_attachments?access_token=${PAGE_ACCESS_TOKEN}`, {
-    method: 'POST',
-    body: form
-  });
+  const upRes = await fetch(`https://graph.facebook.com/v18.0/me/message_attachments?access_token=${PAGE_ACCESS_TOKEN}`, { method: 'POST', body: form });
   const upData = await upRes.json();
   if (!upData.attachment_id) throw new Error(`upload failed for ${filename} ${JSON.stringify(upData)}`);
   return upData.attachment_id;
 }
 
 async function sendImage(senderId, imageUrl, filename) {
-  console.log(`Sending image: ${filename}`);
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
       const attachment_id = await uploadImageAttachment(imageUrl, filename);
       const res = await fetch(`https://graph.facebook.com/v18.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ recipient: { id: senderId }, message: { attachment: { type: 'image', payload: { attachment_id } } } })
       });
       const data = await res.json();
-      console.log(`SendImage OK: ${filename}`, JSON.stringify(data));
       if (data.message_id) return data;
       throw new Error(JSON.stringify(data));
     } catch (e) {
@@ -179,16 +157,73 @@ async function sendImages(senderId, images, files) {
 
 app.get('/', (req, res) => res.send('Bot ทำงานอยู่ครับ'));
 
-app.get(['/privacy', '/privacy/'], (req, res) => {
+// ===== หน้าเช็ค Upstash แบบในรูป =====
+app.get('/upstash-test', async (req, res) => {
+  try {
+    const testKey = 'test:ping';
+    const setRes = await fetch(`${UPSTASH_URL}/set/${testKey}/1?EX=60`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
+    const setData = await setRes.json();
+    const getRes = await fetch(`${UPSTASH_URL}/get/${testKey}`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
+    const getData = await getRes.json();
+    res.json({ ok: true, set: setData, get: getData, upstash_url_set: !!UPSTASH_URL });
+  } catch (e) {
+    res.json({ ok: false, error: e.message, upstash_url_set: !!UPSTASH_URL });
+  }
+});
+
+// หน้าเว็บกรอก Sender ID เช็ค 72 ชม.
+app.get('/upstash-check', (req, res) => {
   res.send(`
-    <h1>Privacy Policy - Phathung Bot</h1>
-    <p>เราเก็บข้อมูลแชท เช่น ชื่อ และข้อความ เพื่อใช้ตอบคำถามและจัดส่งสินค้าเท่านั้น ไม่ขายข้อมูลให้ใคร</p>
-    <h2>การลบข้อมูล / Data Deletion</h2>
-    <p>หากต้องการลบข้อมูลแชททั้งหมด สามารถทำได้ 2 วิธี:</p>
-    <p>1. ทัก inbox มาที่เพจ แล้วพิมพ์ว่า ขอลบข้อมูล</p>
-    <p>2. ส่งอีเมลมาที่ tonyethanroiet@outlook.co.th โดยระบุ Facebook ID ของคุณ</p>
-    <p>เราจะลบข้อมูลของคุณภายใน 7 วัน และแจ้งกลับเมื่อลบเสร็จ</p>
-  `);
+  <!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>เช็ค Upstash 72 ชม.</title>
+  <style>body{font-family:sans-serif;max-width:520px;margin:20px auto;padding:0 16px}input{width:100%;padding:12px;margin:6px 0;font-size:16px;box-sizing:border-box}button{width:100%;padding:14px;font-size:18px;background:#0084ff;color:#fff;border:0;border-radius:10px}pre{background:#f5f5f5;padding:12px;white-space:pre-wrap;word-break:break-all;border-radius:10px}.ok{color:green;font-weight:bold}.no{color:red;font-weight:bold}</style></head>
+  <body><h2>เช็คจำ 72 ชม. - ผ้าถุง</h2>
+  <p>ใส่ Page ID กับ Sender ID ที่เห็นใน Render Logs ตรง <b>Received pageId=...</b></p>
+  <input id="pageId" placeholder="Page ID"><input id="senderId" placeholder="Sender ID ของลูกค้า">
+  <button onclick="check()">เช็คเลย</button><div id="out" style="margin-top:16px"></div>
+  <script>
+  async function check(){
+    const page=document.getElementById('pageId').value.trim();
+    const sender=document.getElementById('senderId').value.trim();
+    if(!page||!sender){alert('ใส่ Page ID กับ Sender ID ก่อนครับ');return;}
+    document.getElementById('out').innerHTML='กำลังเช็ค...';
+    const r=await fetch('/upstash-check-api?page='+encodeURIComponent(page)+'&sender='+encodeURIComponent(sender));
+    const d=await r.json();
+    let html='<h3 class="'+(d.found?'ok':'no')+'">'+d.summary+'</h3>';
+    d.keys.forEach(k=>{ html+='<div><b>'+k.key+'</b><br>'+(k.found?('จำอยู่ เหลือ '+k.ttl_text+' หมดอายุ '+k.expire_at):'ไม่เจอ / หมดแล้ว')+'</div><hr>'; });
+    document.getElementById('out').innerHTML=html;
+  }
+  </script></body></html>`);
+});
+
+app.get('/upstash-check-api', async (req, res) => {
+  const pageId = req.query.page || '';
+  const senderId = req.query.sender || '';
+  if (!pageId || !senderId) return res.json({ ok:false, error:'missing page/sender' });
+  const keys = [
+    `welcomed:${pageId}:${BOT_KEY}:${senderId}`,
+    `welcomed:${BOT_KEY}:${senderId}`,
+    `welcomed:${senderId}`,
+    `welcomed:${pageId}:${senderId}`
+  ];
+  const seen = new Set(); const out = []; let found=false;
+  for (const k of keys) {
+    if (seen.has(k)) continue; seen.add(k);
+    const v = await upstashGet(k);
+    const ttl = v ? await upstashTtl(k) : null;
+    let ttl_text='', expire_at='';
+    if (ttl!=null && ttl>0) {
+      const h=Math.floor(ttl/3600), m=Math.floor((ttl%3600)/60), s=ttl%60;
+      ttl_text = h+' ชม. '+m+' นาที '+s+' วิ';
+      expire_at = new Date(Date.now()+ttl*1000).toLocaleString('th-TH');
+    }
+    if (v) found=true;
+    out.push({ key:k, found:!!v, ttl, ttl_text, expire_at });
+  }
+  res.json({ ok:true, found, summary: found ? 'ยังอยู่ใน 72 ชม. บอทจะไม่ส่งซ้ำ' : 'หมด 72 ชม. แล้ว บอทจะส่งรูปใหม่', keys: out });
+});
+
+app.get(['/privacy', '/privacy/'], (req, res) => {
+  res.send(`<h1>Privacy Policy - Phathung Bot</h1><p>เราเก็บข้อมูลแชทเพื่อตอบคำถามและจัดส่งสินค้าเท่านั้น</p>`);
 });
 
 app.get('/webhook', (req, res) => {
@@ -215,52 +250,38 @@ async function handleEvent(event) {
   const pageId = event.recipient?.id || 'unknown';
   if (!senderId) return;
   if (event.message?.is_echo) return;
-
   const msg = event.message?.text?.trim() || '';
   const hasAttachment = !!event.message?.attachments?.length;
   const isPostback = !!event.postback;
   const mid = event.message?.mid || event.postback?.mid || event.postback?.title;
-
   if (mid) {
     if (processedMids.has(mid)) return;
     processedMids.add(mid);
     if (processedMids.size > 500) processedMids.clear();
   }
-
   if (!msg && !hasAttachment && !isPostback) return;
   console.log(`Received pageId=${pageId} BOT_KEY=${BOT_KEY} :`, msg || (isPostback ? '[กดปุ่ม]' : '[ส่งรูปมา]'));
-
   try {
-    // จำ 72 ชม. นับจากข้อความล่าสุด แยกตามเพจ + เช็ค key เก่าด้วย
     const newKey = `welcomed:${pageId}:${BOT_KEY}:${senderId}`;
     const foundKey = await findWelcomedKey(pageId, senderId);
     if (foundKey) {
-      // เคยส่งแล้ว ต่อเวลา 72 ชม. ใหม่ทุกครั้งที่ลูกค้าพิมพ์ แล้วปล่อยให้แอดมินตอบ
       await upstashSet(newKey, '1');
-      if (foundKey !== newKey) await upstashSet(foundKey, '1'); // ต่อเวลาให้ key เก่าด้วย
+      if (foundKey !== newKey) await upstashSet(foundKey, '1');
       console.log('Already welcomed, refresh 72h from last message - let admin reply');
       return;
     }
-
     await upstashSet(newKey, '1');
-
-    // ชุดที่ 1 : ผ้าถุง
     await sendImages(senderId, IMAGES, IMAGE_FILES);
     await sendMessage(senderId, MSG1);
     await delay(500);
-
-    // ชุดที่ 2 : กางเกง ส่ง 3 ก้อน
     await sendImages(senderId, PANT_IMAGES, PANT_FILES);
     await sendMessage(senderId, MSG_PANT1);
     await delay(500);
     await sendMessage(senderId, MSG_PANT2);
     await delay(500);
     await sendMessage(senderId, MSG_PANT3);
-
     console.log('Welcome sent, waiting for admin');
-  } catch (e) {
-    console.log('handleEvent error:', e.message);
-  }
+  } catch (e) { console.log('handleEvent error:', e.message); }
 }
 
 app.listen(PORT, () => console.log(`Bot running on port ${PORT}`));

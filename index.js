@@ -105,54 +105,23 @@ async function sendMessage(senderId, text) {
   } catch (e) { console.log('SendMessage error:', e.message); }
 }
 
-// === ใหม่: บอทโหลดรูปเอง แล้วอัพโหลดตรงให้ Facebook ===
-async function uploadImageAttachment(imageUrl) {
-  // 1. บอทโหลดรูปจาก GitHub เอง
-  const imgRes = await fetch(imageUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
-  if (!imgRes.ok) throw new Error(`download failed ${imgRes.status} ${imageUrl}`);
-  const arrayBuf = await imgRes.arrayBuffer();
-  const filename = imageUrl.split('/').pop() || 'image.jpg';
-
-  // 2. อัพโหลดตรงเข้า Facebook ได้ attachment_id
-  const form = new FormData();
-  form.append('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }));
-  form.append('filedata', new Blob([arrayBuf], { type: 'image/jpeg' }), filename);
-
-  const upRes = await fetch(`https://graph.【entity-facebook¦canonical_name=Facebook】.com/v18.0/me/message_attachments?access_token=${PAGE_ACCESS_TOKEN}`, {
-    method: 'POST',
-    body: form
-  });
-  const upData = await upRes.json();
-  if (!upData.attachment_id) throw new Error(`upload failed ${JSON.stringify(upData)}`);
-  return upData.attachment_id;
-}
-
 async function sendImage(senderId, imageUrl) {
-  // ลอง 2 รอบ ถ้ารูปไหนพังจะได้ไม่หยุดทั้งชุด
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    try {
-      const attachment_id = await uploadImageAttachment(imageUrl);
-      const res = await fetch(`https://graph.facebook.com/v18.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ recipient: { id: senderId }, message: { attachment: { type: 'image', payload: { attachment_id } } } })
-      });
-      const data = await res.json();
-      console.log('SendImage result:', JSON.stringify(data));
-      if (data.message_id) return data;
-      throw new Error(JSON.stringify(data));
-    } catch (e) {
-      console.log(`SendImage fail [${attempt}/2] ${imageUrl}:`, e.message);
-      if (attempt < 2) await delay(1000);
-    }
-  }
-  return null;
+  try {
+    const res = await fetch(`https://graph.facebook.com/v18.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: senderId }, message: { attachment: { type: 'image', payload: { url: imageUrl, is_reusable: true } } } })
+    });
+    const data = await res.json();
+    console.log('SendImage result:', JSON.stringify(data));
+    return data;
+  } catch (e) { console.log('SendImage error:', e.message); return null; }
 }
 
 async function sendImages(senderId, images) {
   for (const url of images) {
     await sendImage(senderId, url);
-    await delay(800);
+    await delay(600);
   }
 }
 

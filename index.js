@@ -47,7 +47,7 @@ const MSG_PANT3 = `ลูกค้ารับกางเกงกี่ตั�
 
 หรือ ลูกค้าสนใจผ้าถุงนะจ้ะ🥰`;
 
-// รูปผ้าถุง 10 รูป
+// รูปผ้าถุง 10 รูป - ใช้ชื่อไฟล์เดิมทั้งหมด ไม่เปลี่ยนชื่อ
 const IMAGE_FILES = [
   'thaistyle.jpg',
   'thaipattern.jpg',
@@ -105,23 +105,54 @@ async function sendMessage(senderId, text) {
   } catch (e) { console.log('SendMessage error:', e.message); }
 }
 
-async function sendImage(senderId, imageUrl) {
-  try {
-    const res = await fetch(`https://graph.facebook.com/v18.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ recipient: { id: senderId }, message: { attachment: { type: 'image', payload: { url: imageUrl, is_reusable: true } } } })
-    });
-    const data = await res.json();
-    console.log('SendImage result:', JSON.stringify(data));
-    return data;
-  } catch (e) { console.log('SendImage error:', e.message); return null; }
+// บอทโหลดรูปเอง แล้วอัพโหลดตรงให้ Facebook ไม่ให้ Facebook ไปโหลดจาก GitHub เอง - ใช้ชื่อไฟล์เดิมได้เลย
+async function uploadImageAttachment(imageUrl, filename) {
+  console.log(`Downloading: ${filename}`);
+  const imgRes = await fetch(imageUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  if (!imgRes.ok) throw new Error(`download failed ${imgRes.status} for ${filename}`);
+  const contentType = imgRes.headers.get('content-type') || 'image/jpeg';
+  const arrayBuf = await imgRes.arrayBuffer();
+  console.log(`Downloaded: ${filename} type=${contentType} size=${arrayBuf.byteLength} bytes`);
+
+  const form = new FormData();
+  form.append('message', JSON.stringify({ attachment: { type: 'image', payload: { is_reusable: true } } }));
+  form.append('filedata', new Blob([arrayBuf], { type: contentType }), filename);
+
+  const upRes = await fetch(`https://graph.facebook.com/v18.0/me/message_attachments?access_token=${PAGE_ACCESS_TOKEN}`, {
+    method: 'POST',
+    body: form
+  });
+  const upData = await upRes.json();
+  if (!upData.attachment_id) throw new Error(`upload failed for ${filename} ${JSON.stringify(upData)}`);
+  return upData.attachment_id;
 }
 
-async function sendImages(senderId, images) {
-  for (const url of images) {
-    await sendImage(senderId, url);
-    await delay(600);
+async function sendImage(senderId, imageUrl, filename) {
+  console.log(`Sending image: ${filename}`);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const attachment_id = await uploadImageAttachment(imageUrl, filename);
+      const res = await fetch(`https://graph.facebook.com/v18.0/me/messages?access_token=${PAGE_ACCESS_TOKEN}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipient: { id: senderId }, message: { attachment: { type: 'image', payload: { attachment_id } } } })
+      });
+      const data = await res.json();
+      console.log(`SendImage OK: ${filename}`, JSON.stringify(data));
+      if (data.message_id) return data;
+      throw new Error(JSON.stringify(data));
+    } catch (e) {
+      console.log(`SendImage fail [${attempt}/2] ${filename}:`, e.message);
+      if (attempt < 2) await delay(1000);
+    }
+  }
+  return null;
+}
+
+async function sendImages(senderId, images, files) {
+  for (let i = 0; i < images.length; i++) {
+    await sendImage(senderId, images[i], files[i]);
+    await delay(800);
   }
 }
 
@@ -160,6 +191,7 @@ app.post('/webhook', (req, res) => {
 
 async function handleEvent(event) {
   const senderId = event.sender?.id;
+  const pageId = event.recipient?.id || 'unknown';
   if (!senderId) return;
   if (event.message?.is_echo) return;
 
@@ -175,14 +207,13 @@ async function handleEvent(event) {
   }
 
   if (!msg && !hasAttachment && !isPostback) return;
-  console.log('Received:', msg || (isPostback ? '[กดปุ่ม]' : '[ส่งรูปมา]'));
+  console.log(`Received pageId=${pageId} BOT_KEY=${BOT_KEY} :`, msg || (isPostback ? '[กดปุ่ม]' : '[ส่งรูปมา]'));
 
   try {
-    // จำ 72 ชม. นับจากข้อความล่าสุดของลูกค้า แยกตามเพจด้วย BOT_KEY
-    const key = BOT_KEY ? `welcomed:${BOT_KEY}:${senderId}` : `welcomed:${senderId}`;
+    // จำ 72 ชม. แยกตามเพจจริงด้วย pageId + BOT_KEY จะได้ไม่ปนกัน
+    const key = `welcomed:${pageId}:${BOT_KEY}:${senderId}`;
     const already = await upstashGet(key);
     if (already) {
-      // เคยส่งแล้ว ต่อเวลา 72 ชม. ใหม่ทุกครั้งที่ลูกค้าพิมพ์ แล้วปล่อยให้แอดมินตอบ
       await upstashSet(key, '1');
       console.log('Already welcomed, refresh 72h from last message - let admin reply');
       return;
@@ -191,12 +222,12 @@ async function handleEvent(event) {
     await upstashSet(key, '1');
 
     // ชุดที่ 1 : ผ้าถุง
-    await sendImages(senderId, IMAGES);
+    await sendImages(senderId, IMAGES, IMAGE_FILES);
     await sendMessage(senderId, MSG1);
     await delay(500);
 
     // ชุดที่ 2 : กางเกง ส่ง 3 ก้อน
-    await sendImages(senderId, PANT_IMAGES);
+    await sendImages(senderId, PANT_IMAGES, PANT_FILES);
     await sendMessage(senderId, MSG_PANT1);
     await delay(500);
     await sendMessage(senderId, MSG_PANT2);

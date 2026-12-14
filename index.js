@@ -1,13 +1,13 @@
-const 【entity-express¦canonical_name=express】 = require('【entity-express¦canonical_name=express】');
-const app = 【entity-express¦canonical_name=express】();
-app.use(【entity-express¦canonical_name=express】.json());
+const express = require('express');
+const app = express();
+app.use(express.json());
 
 const PAGE_ACCESS_TOKEN = process.env.PAGE_ACCESS_TOKEN;
 const VERIFY_TOKEN = process.env.VERIFY_TOKEN || 'MyBotToken2024';
 const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL;
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
 const PORT = process.env.PORT || 10000;
-const MEMORY_SECONDS = 259200; // 72 ชม. นับจากข้อความล่าสุดของลูกค้า
+const MEMORY_SECONDS = 259200;
 const BOT_KEY = process.env.BOT_KEY || '';
 
 const processedMids = new Set();
@@ -157,7 +157,6 @@ async function sendImages(senderId, images, files) {
 
 app.get('/', (req, res) => res.send('Bot ทำงานอยู่ครับ'));
 
-// ===== หน้าเช็ค Upstash แบบในรูป =====
 app.get('/upstash-test', async (req, res) => {
   try {
     const testKey = 'test:ping';
@@ -171,7 +170,6 @@ app.get('/upstash-test', async (req, res) => {
   }
 });
 
-// หน้าเว็บกรอก Sender ID เช็ค 72 ชม.
 app.get('/upstash-check', (req, res) => {
   res.send(`
   <!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>เช็ค Upstash 72 ชม.</title>

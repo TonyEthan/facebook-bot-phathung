@@ -173,11 +173,12 @@ app.get('/upstash-test', async (req, res) => {
 app.get('/upstash-check', (req, res) => {
   res.send(`
   <!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>เช็ค Upstash 72 ชม.</title>
-  <style>body{font-family:sans-serif;max-width:520px;margin:20px auto;padding:0 16px}input{width:100%;padding:12px;margin:6px 0;font-size:16px;box-sizing:border-box}button{width:100%;padding:14px;font-size:18px;background:#0084ff;color:#fff;border:0;border-radius:10px}pre{background:#f5f5f5;padding:12px;white-space:pre-wrap;word-break:break-all;border-radius:10px}.ok{color:green;font-weight:bold}.no{color:red;font-weight:bold}</style></head>
+  <style>body{font-family:sans-serif;max-width:520px;margin:20px auto;padding:0 16px}input{width:100%;padding:12px;margin:6px 0;font-size:16px;box-sizing:border-box}button{width:100%;padding:14px;font-size:18px;background:#0084ff;color:#fff;border:0;border-radius:10px}.ok{color:green;font-weight:bold}.no{color:red;font-weight:bold}</style></head>
   <body><h2>เช็คจำ 72 ชม. - ผ้าถุง</h2>
   <p>ใส่ Page ID กับ Sender ID ที่เห็นใน Render Logs ตรง <b>Received pageId=...</b></p>
   <input id="pageId" placeholder="Page ID"><input id="senderId" placeholder="Sender ID ของลูกค้า">
   <button onclick="check()">เช็คเลย</button><div id="out" style="margin-top:16px"></div>
+  <p><a href="/upstash-list">ดูรายชื่อลูกค้าทั้งหมด ไม่ต้องใส่เลข</a></p>
   <script>
   async function check(){
     const page=document.getElementById('pageId').value.trim();
@@ -220,6 +221,56 @@ app.get('/upstash-check-api', async (req, res) => {
   res.json({ ok:true, found, summary: found ? 'ยังอยู่ใน 72 ชม. บอทจะไม่ส่งซ้ำ' : 'หมด 72 ชม. แล้ว บอทจะส่งรูปใหม่', keys: out });
 });
 
+// หน้า List ดูทุกคน ไม่ต้องใส่ Sender ID
+app.get('/upstash-list', (req, res) => {
+  res.send(`
+  <!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>รายชื่อลูกค้า 72 ชม.</title>
+  <style>body{font-family:sans-serif;max-width:640px;margin:20px auto;padding:0 16px}button{width:100%;padding:14px;font-size:18px;background:#0084ff;color:#fff;border:0;border-radius:10px}.card{border:1px solid #ddd;padding:12px;border-radius:10px;margin:10px 0}</style></head>
+  <body><h2>ลูกค้าที่ยังจำอยู่ (72 ชม.)</h2><button onclick="load()">โหลดรายชื่อ</button><div id="out" style="margin-top:16px">กดโหลดรายชื่อครับ</div>
+  <p><a href="/upstash-check">เช็คเป็นรายคนด้วย Page ID + Sender ID</a></p>
+  <script>
+  async function load(){
+    document.getElementById('out').innerHTML='กำลังโหลด...';
+    const r=await fetch('/upstash-list-api'); const d=await r.json();
+    if(!d.ok){ document.getElementById('out').innerHTML='Error: '+d.error; return; }
+    if(d.items.length===0){ document.getElementById('out').innerHTML='ไม่มีลูกค้าที่จำอยู่เลย (หมด 72 ชม. หมดแล้ว)'; return; }
+    let html='<p>เจอ '+d.items.length+' คน</p>';
+    d.items.forEach(it=>{
+      html+='<div class="card"><b>Sender ID:</b> '+it.senderId+'<br><b>Page ID:</b> '+it.pageId+'<br><b>Key:</b> '+it.key+'<br><b>เหลือ:</b> '+it.ttl_text+'<br><b>หมดอายุ:</b> '+it.expire_at+'</div>';
+    });
+    document.getElementById('out').innerHTML=html;
+  }
+  load();
+  </script></body></html>`);
+});
+
+app.get('/upstash-list-api', async (req, res) => {
+  try {
+    let cursor = 0; let allKeys = [];
+    for (let i=0;i<5;i++) {
+      const r = await fetch(`${UPSTASH_URL}/scan/${cursor}/match/welcomed:* /count/100`, { headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` } });
+      const d = await r.json();
+      const nextCursor = d.result?.[0];
+      const keys = d.result?.[1] || [];
+      allKeys.push(...keys);
+      cursor = parseInt(nextCursor);
+      if (cursor === 0) break;
+    }
+    const items = [];
+    for (const key of allKeys) {
+      if (key === 'test:ping') continue;
+      const ttl = await upstashTtl(key);
+      if (ttl==null || ttl<=0) continue;
+      const parts = key.split(':');
+      const senderId = parts[parts.length-1];
+      const pageId = parts[1] || '';
+      const h=Math.floor(ttl/3600), m=Math.floor((ttl%3600)/60), s=ttl%60;
+      items.push({ key, senderId, pageId, ttl, ttl_text: h+' ชม. '+m+' นาที '+s+' วิ', expire_at: new Date(Date.now()+ttl*1000).toLocaleString('th-TH') });
+    }
+    res.json({ ok:true, items });
+  } catch (e) { res.json({ ok:false, error:e.message }); }
+});
+
 app.get(['/privacy', '/privacy/'], (req, res) => {
   res.send(`<h1>Privacy Policy - Phathung Bot</h1><p>เราเก็บข้อมูลแชทเพื่อตอบคำถามและจัดส่งสินค้าเท่านั้น</p>`);
 });
@@ -258,7 +309,7 @@ async function handleEvent(event) {
     if (processedMids.size > 500) processedMids.clear();
   }
   if (!msg && !hasAttachment && !isPostback) return;
-  console.log(`Received pageId=${pageId} BOT_KEY=${BOT_KEY} :`, msg || (isPostback ? '[กดปุ่ม]' : '[ส่งรูปมา]'));
+  console.log(`Received pageId=${pageId} senderId=${senderId} BOT_KEY=${BOT_KEY} :`, msg || (isPostback ? '[กดปุ่ม]' : '[ส่งรูปมา]'));
   try {
     const newKey = `welcomed:${pageId}:${BOT_KEY}:${senderId}`;
     const foundKey = await findWelcomedKey(pageId, senderId);

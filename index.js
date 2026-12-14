@@ -76,7 +76,7 @@ function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 async function upstashGet(key) {
   try {
-    const res = await fetch(`${UPSTASH_URL}/get/${key}`, {
+    const res = await fetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
       headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
     });
     const data = await res.json();
@@ -86,10 +86,31 @@ async function upstashGet(key) {
 
 async function upstashSet(key, value) {
   try {
-    await fetch(`${UPSTASH_URL}/set/${key}/${value}?EX=${MEMORY_SECONDS}`, {
+    await fetch(`${UPSTASH_URL}/set/${encodeURIComponent(key)}/${value}?EX=${MEMORY_SECONDS}`, {
       headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` }
     });
   } catch (e) { console.log('Upstash set error:', e.message); }
+}
+
+// เช็คทั้ง key เก่าและ key ใหม่ กันลูกค้าเก่าหลุดตอนเปลี่ยนรูปแบบ key
+async function findWelcomedKey(pageId, senderId) {
+  const keys = [
+    `welcomed:${pageId}:${BOT_KEY}:${senderId}`, // แบบใหม่
+    `welcomed:${BOT_KEY}:${senderId}`, // แบบเก่า มี BOT_KEY ไม่มี pageId
+    `welcomed:${senderId}`, // แบบเก่าสุด
+    `welcomed:${pageId}:${senderId}` // กันกรณี BOT_KEY ว่างแล้วมี : เกิน
+  ];
+  const seen = new Set();
+  for (const k of keys) {
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const v = await upstashGet(k);
+    if (v) {
+      console.log(`Found welcomed in old/new key: ${k}`);
+      return k;
+    }
+  }
+  return null;
 }
 
 async function sendMessage(senderId, text) {
@@ -105,7 +126,7 @@ async function sendMessage(senderId, text) {
   } catch (e) { console.log('SendMessage error:', e.message); }
 }
 
-// บอทโหลดรูปเอง แล้วอัพโหลดตรงให้ Facebook ไม่ให้ Facebook ไปโหลดจาก GitHub เอง - ใช้ชื่อไฟล์เดิมได้เลย
+// บอทโหลดรูปเอง แล้วอัพโหลดตรงให้ 【entity-Facebook¦canonical_name=Facebook】 ไม่ให้ 【entity-Facebook¦canonical_name=Facebook】 ไปโหลดจาก 【entity-GitHub¦canonical_name=GitHub】 เอง - ใช้ชื่อไฟล์เดิมได้เลย
 async function uploadImageAttachment(imageUrl, filename) {
   console.log(`Downloading: ${filename}`);
   const imgRes = await fetch(imageUrl, { headers: { 'User-Agent': 'Mozilla/5.0' } });
@@ -210,16 +231,18 @@ async function handleEvent(event) {
   console.log(`Received pageId=${pageId} BOT_KEY=${BOT_KEY} :`, msg || (isPostback ? '[กดปุ่ม]' : '[ส่งรูปมา]'));
 
   try {
-    // จำ 72 ชม. แยกตามเพจจริงด้วย pageId + BOT_KEY จะได้ไม่ปนกัน
-    const key = `welcomed:${pageId}:${BOT_KEY}:${senderId}`;
-    const already = await upstashGet(key);
-    if (already) {
-      await upstashSet(key, '1');
+    // จำ 72 ชม. นับจากข้อความล่าสุด แยกตามเพจ + เช็ค key เก่าด้วย
+    const newKey = `welcomed:${pageId}:${BOT_KEY}:${senderId}`;
+    const foundKey = await findWelcomedKey(pageId, senderId);
+    if (foundKey) {
+      // เคยส่งแล้ว ต่อเวลา 72 ชม. ใหม่ทุกครั้งที่ลูกค้าพิมพ์ แล้วปล่อยให้แอดมินตอบ
+      await upstashSet(newKey, '1');
+      if (foundKey !== newKey) await upstashSet(foundKey, '1'); // ต่อเวลาให้ key เก่าด้วย
       console.log('Already welcomed, refresh 72h from last message - let admin reply');
       return;
     }
 
-    await upstashSet(key, '1');
+    await upstashSet(newKey, '1');
 
     // ชุดที่ 1 : ผ้าถุง
     await sendImages(senderId, IMAGES, IMAGE_FILES);
